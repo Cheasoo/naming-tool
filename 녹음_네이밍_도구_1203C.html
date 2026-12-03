@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+<title>녹음 네이밍 도구</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: 사용법, 입력 두 칸(기준 목록/실제 이름 목록), 아래에 검사 결과. 파일명은 모노스페이스. */
+:root {
+  --bg: #f3f5f7;
+  --surface: #ffffff;
+  --fg: #16202a;
+  --muted: #5b6874;
+  --line: #d9dfe5;
+  --accent: #1f4fd8;
+  --accent-fg: #ffffff;
+  --ok: #1b7a46;
+  --ok-soft: #dff3e7;
+  --warn: #8a5a00;
+  --warn-soft: #fbefd2;
+  --bad: #b3261e;
+  --bad-soft: #fbe4e1;
+  --font-body: "Noto Sans KR", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11171d; --surface: #19222b; --fg: #e6ecf1; --muted: #9aa8b4; --line: #2b3742;
+    --accent: #8fb0ff; --accent-fg: #0d1a3a;
+    --ok: #66d19a; --ok-soft: #173a29; --warn: #f0c260; --warn-soft: #3b2f10;
+    --bad: #ff8f86; --bad-soft: #43201d; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11171d; --surface: #19222b; --fg: #e6ecf1; --muted: #9aa8b4; --line: #2b3742;
+  --accent: #8fb0ff; --accent-fg: #0d1a3a;
+  --ok: #66d19a; --ok-soft: #173a29; --warn: #f0c260; --warn-soft: #3b2f10;
+  --bad: #ff8f86; --bad-soft: #43201d; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-block: 28px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 1.5rem; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+.sub { margin: 4px 0 0; color: var(--muted); max-width: 65ch; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 0.82rem; color: var(--muted); font-weight: 500; min-width: 0; }
+textarea {
+  font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 10px; width: 100%; min-width: 0; resize: vertical; min-height: 220px; line-height: 1.5;
+  font-family: var(--font-mono); font-size: 0.88rem;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hint { font-size: 0.8rem; color: var(--muted); margin: 8px 0 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+button.btn { font: inherit; font-weight: 500; cursor: pointer; border-radius: 6px; padding: 8px 14px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+button.btn:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+button.small { padding: 4px 10px; font-size: 0.8rem; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+select, input[type=file] { font: inherit; font-size: 0.88rem; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; max-width: 100%; }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.step { min-width: 0; }
+.step h2 { font-size: 1rem; margin: 0 0 4px; display: flex; align-items: center; gap: 8px; }
+.no { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); display: inline-flex; align-items: center; justify-content: center; font-size: 0.85rem; font-weight: 700; flex: none; }
+.drop { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 150px; border: 2px dashed var(--line); border-radius: 10px; text-align: center; padding: 16px; color: var(--muted); cursor: pointer; margin-top: 8px; background: var(--bg); }
+.drop b { color: var(--fg); font-size: 1.05rem; }
+.drop:hover, .drop.drag { border-color: var(--accent); }
+.drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; padding: 0; border: 0; }
+.row input[type=checkbox] { width: 18px; height: 18px; flex: none; }
+.verdict { padding: 14px 18px; border-radius: 10px; font-weight: 700; font-size: 1.1rem; }
+.verdict.ok { background: var(--ok-soft); color: var(--ok); }
+.verdict.bad { background: var(--bad-soft); color: var(--bad); }
+details.mini summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; margin-top: 10px; }
+details.mini textarea { margin-top: 8px; min-height: 120px; }
+#expected { min-height: 190px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 12px; }
+.chips label { flex-direction: row; align-items: center; gap: 6px; color: var(--fg); font-size: 0.88rem; }
+.chips input { width: auto; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.stat { font-size: 0.85rem; padding: 4px 12px; border-radius: 99px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.stat.ok { background: var(--ok-soft); color: var(--ok); }
+.stat.warn { background: var(--warn-soft); color: var(--warn); }
+.stat.bad { background: var(--bad-soft); color: var(--bad); }
+.results { display: flex; flex-direction: column; gap: 8px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.row .pill { font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; flex: none; }
+.row.bad .pill { background: var(--bad-soft); color: var(--bad); }
+.row.warn .pill { background: var(--warn-soft); color: var(--warn); }
+.row .body { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mono { font-family: var(--font-mono); font-size: 0.86rem; overflow-wrap: anywhere; }
+.row .fix { color: var(--ok); }
+.row .why { font-size: 0.8rem; color: var(--muted); }
+mark { background: var(--bad-soft); color: var(--bad); font-weight: 700; border-radius: 2px; padding: 0 1px; }
+.empty { padding: 16px; color: var(--muted); text-align: center; }
+details.guide summary { cursor: pointer; font-weight: 700; font-size: 1rem; }
+details.guide[open] summary { margin-bottom: 10px; }
+details.guide ol { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 10px; max-width: 70ch; }
+details.guide ul { margin: 6px 0 0; padding-left: 1.2em; color: var(--muted); font-size: 0.88rem; }
+kbd { font-family: var(--font-mono); font-size: 0.8rem; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); background: var(--fg); color: var(--bg); padding: 8px 16px; border-radius: 99px; font-size: 0.85rem; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.toast.show { opacity: 1; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>녹음 네이밍 도구</h1>
+    <p class="sub">사이트의 파일명과 폴더의 파일 이름을 비교해 틀린 곳을 찾습니다. <span class="hint">버전 1203-C · 바로 바꾸기 포함</span></p>
+  </header>
+
+  <section class="steps">
+    <div class="step card">
+      <h2><span class="no">1</span>사이트 목록 붙여넣기</h2>
+      <p class="hint" style="margin: 0 0 8px;">회의 화면 아래의 "파일명 목록 복사"를 누르고 여기에 <kbd>Ctrl</kbd>+<kbd>V</kbd></p>
+      <textarea id="expected" spellcheck="false" placeholder="M1325_center.wav&#10;M1325_P1071_Flip5.wav&#10;..."></textarea>
+    </div>
+    <div class="step card">
+      <h2><span class="no">2</span>폴더 고르기</h2>
+      <label class="drop" id="dropzone">
+        <input type="file" id="dir-file" webkitdirectory multiple>
+        <b>폴더를 여기로 끌어다 놓기</b>
+        <span>또는 클릭해서 폴더 선택 (여러 회의가 든 상위 폴더도 됩니다)</span>
+      </label>
+      <p class="hint" id="dir-info"></p>
+      <details class="mini">
+        <summary>폴더 대신 시트에서 복사해 붙여넣기</summary>
+        <textarea id="actual" spellcheck="false" placeholder="시트에서 파일명 칸이 든 줄들을 복사해 붙여넣으세요"></textarea>
+      </details>
+    </div>
+  </section>
+
+  <div id="verdict" class="verdict" hidden></div>
+  <div class="stats" id="stats"></div>
+  <div id="fixbar" class="card" hidden>
+    <div class="bar">
+      <b id="fix-count"></b>
+      <span class="spacer" style="flex: 1;"></span>
+      <button class="btn primary" id="fix-now" hidden>이름 바로 바꾸기</button>
+      <button class="btn" id="fix-download">.bat 받기</button>
+      <button class="btn" id="fix-copy">.bat 내용 복사</button>
+    </div>
+    <p class="hint" id="fix-hint"></p>
+  </div>
+  <div id="fix-result" class="card" hidden></div>
+  <div class="results" id="results"></div>
+
+  <details class="card mini">
+    <summary>설정과 사용법 (보통은 열지 않아도 됩니다)</summary>
+    <div class="chips">
+      <label><input type="checkbox" id="opt-ext" checked> 확장자는 비교하지 않기</label>
+      <label><input type="checkbox" id="opt-case"> 대소문자 구분하지 않기</label>
+      <label><input type="checkbox" id="opt-meeting" checked> 기준 목록에 있는 회의(M번호)의 파일만 검사</label>
+      <label><input type="checkbox" id="dir-sub" checked> 폴더 읽을 때 하위 폴더 포함</label>
+      <label><input type="checkbox" id="dir-wav" checked> 폴더에서 wav만</label>
+    </div>
+    <div class="bar" style="margin-top: 12px;">
+      <label>사이트에서 받은 CSV로 1번 채우기
+        <input type="file" id="csv-file" accept=".csv,.tsv,.txt">
+      </label>
+      <label id="csv-col-wrap" hidden>파일명이 있는 열
+        <select id="csv-col"></select>
+      </label>
+      <span class="hint" id="csv-info" style="margin: 0;"></span>
+    </div>
+    <div class="bar" style="margin-top: 12px;">
+      <button class="btn" id="clear-all">모두 지우고 처음부터</button>
+    </div>
+    <ul class="hint" style="padding-left: 1.2em;">
+      <li>이름 앞뒤나 중간의 공백도 틀린 글자로 잡히고 <kbd>␣</kbd> 기호로 표시됩니다.</li>
+      <li>빨간 글자가 틀린 부분이고, 아래에 올바른 이름이 나옵니다. <kbd>올바른 이름 복사</kbd>로 가져갈 수 있습니다.</li>
+      <li>브라우저가 "업로드하시겠습니까?"라고 물어도 파일은 올라가지 않고 이름만 읽습니다.</li>
+    </ul>
+  </details>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var actualFromFolder = false, pathMap = {}, fixItems = [], folderInside = true, rootHandle = null, armed = false, armedTimer = null;
+
+  var toastTimer;
+  function toast(msg) {
+    var t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1600);
+  }
+  function copy(text, okMsg) {
+    var done = function () { toast(okMsg || "복사했습니다"); };
+    var fail = function () { toast("복사하지 못했습니다. 직접 선택해 복사하세요"); };
+    try { navigator.clipboard.writeText(text).then(done, fail); } catch (e) { fail(); }
+  }
+
+  function lev(a, b) {
+    var m = a.length, n = b.length, d = [], i, j;
+    for (i = 0; i <= m; i++) { d.push(new Array(n + 1).fill(0)); d[i][0] = i; }
+    for (j = 0; j <= n; j++) d[0][j] = j;
+    for (i = 1; i <= m; i++) for (j = 1; j <= n; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d;
+  }
+  function badIdx(a, b) {
+    var d = lev(a, b), i = a.length, j = b.length, bad = {};
+    while (i > 0 || j > 0) {
+      if (i > 0 && j > 0 && d[i][j] === d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)) { if (a[i - 1] !== b[j - 1]) bad[i - 1] = 1; i--; j--; }
+      else if (i > 0 && d[i][j] === d[i - 1][j] + 1) { bad[i - 1] = 1; i--; }
+      else j--;
+    }
+    return bad;
+  }
+  function dist(a, b) { var d = lev(a, b); return d[a.length][b.length]; }
+
+  function vis(t) { return t.replace(/[ 　 ]/g, "␣"); }
+  function text(t) { return document.createTextNode(vis(t)); }
+  function stripExt(s) { return s.replace(/\.[A-Za-z0-9]{1,5}$/, ""); }
+
+  function row(kind, pill, shownNode, fixName, why) {
+    var r = document.createElement("div"); r.className = "row " + kind;
+    var p = document.createElement("span"); p.className = "pill"; p.textContent = pill;
+    var b = document.createElement("div"); b.className = "body";
+    var l1 = document.createElement("div"); l1.className = "mono"; l1.appendChild(shownNode);
+    b.appendChild(l1);
+    if (fixName) { var l2 = document.createElement("div"); l2.className = "mono fix"; l2.textContent = "→ " + vis(fixName); b.appendChild(l2); }
+    if (why) { var l3 = document.createElement("div"); l3.className = "why"; l3.textContent = why; b.appendChild(l3); }
+    r.appendChild(p); r.appendChild(b);
+    if (fixName) {
+      var btn = document.createElement("button"); btn.className = "btn small"; btn.textContent = "올바른 이름 복사";
+      btn.addEventListener("click", function () { copy(fixName, "복사: " + fixName); }); r.appendChild(btn);
+    }
+    return r;
+  }
+
+  /* 틀린 글자를 빨간색으로 표시합니다. 비교는 확장자/대소문자 옵션을 따릅니다. */
+  function marked(actual, expected, noExt, noCase) {
+    var a = noExt ? stripExt(actual) : actual, tail = actual.slice(a.length);
+    var e = noExt ? stripExt(expected) : expected;
+    var ca = noCase ? a.toLowerCase() : a, ce = noCase ? e.toLowerCase() : e;
+    var f = document.createDocumentFragment(), bad = badIdx(ca, ce);
+    for (var i = 0; i < a.length; i++) {
+      if (bad[i]) { var m = document.createElement("mark"); m.textContent = vis(a[i]); f.appendChild(m); }
+      else f.appendChild(text(a[i]));
+    }
+    if (tail) f.appendChild(text(tail));
+    return f;
+  }
+
+  var NAME_EXT = /\.(wav|mp3|m4a|flac|ogg)\s*$/i;
+  function cleanName(s) { return s.replace(/^["']|["']$/g, "").split(/[\\\/]/).pop(); }
+  /* 한 줄에 이름 하나. 시트에서 복사한 줄(탭으로 칸이 나뉨)은 파일명 칸만 가져옵니다. */
+  function parseNames(v, splitComma) {
+    var out = [];
+    v.split(/\r?\n/).forEach(function (line) {
+      if (line.indexOf("\t") >= 0) {
+        var cells = line.split("\t"), hit = null;
+        for (var i = 0; i < cells.length; i++) { if (NAME_EXT.test(cells[i])) { hit = cells[i]; break; } }
+        out.push(cleanName(hit !== null ? hit : cells[0]));
+      } else if (splitComma) {
+        line.split(/;|,\s*/).forEach(function (p) { out.push(cleanName(p)); });
+      } else out.push(cleanName(line));
+    });
+    return out.filter(function (s) { return s.trim(); });
+  }
+  function parseExpected(v) { return parseNames(v, true); }
+  function parseActual(v) { return parseNames(v, false); }
+
+  function runCheck() {
+    var res = $("results"), st = $("stats");
+    res.innerHTML = ""; st.innerHTML = ""; $("verdict").hidden = true; fixItems = []; $("fixbar").hidden = true;
+    var expRaw = parseExpected($("expected").value);
+    if (!expRaw.length) { res.innerHTML = '<div class="empty">1번 칸에 사이트의 파일명 목록을 붙여넣으세요.</div>'; return; }
+
+    var noExt = $("opt-ext").checked, noCase = $("opt-case").checked;
+    var norm = function (s) { if (noExt) s = stripExt(s); return noCase ? s.toLowerCase() : s; };
+
+    var expected = [], seenExp = {};
+    expRaw.forEach(function (n) { var k = norm(n); if (!seenExp[k]) { seenExp[k] = 1; expected.push({ raw: n, key: k }); } });
+    var meetings = null;
+    if ($("opt-meeting").checked) {
+      meetings = {};
+      expRaw.forEach(function (n) { var m = /^(M\d+)_/i.exec(n); if (m) meetings[m[1].toLowerCase()] = 1; });
+    }
+
+    var lines = parseActual($("actual").value);
+    if (meetings) lines = lines.filter(function (l) { var m = /^(M\d+)_/i.exec(l); return !m || meetings[m[1].toLowerCase()]; });
+    if (!lines.length) { res.innerHTML = '<div class="empty">2번에서 폴더를 고르거나 끌어다 놓으세요.</div>'; return; }
+
+    var count = {}, order = [];
+    lines.forEach(function (raw) { var k = norm(raw); if (!count[k]) { count[k] = { raw: raw, n: 0, raws: [] }; order.push(k); } count[k].n++; if (count[k].raws.indexOf(raw) < 0) count[k].raws.push(raw); });
+    var expKeys = {}; expected.forEach(function (e) { expKeys[e.key] = e; });
+    var okN = 0, dups = [], unexpected = [];
+    order.forEach(function (k) {
+      if (expKeys[k]) { okN++; if (count[k].n > 1) dups.push({ raw: count[k].raw, n: count[k].n }); }
+      else unexpected.push(count[k].raw);
+    });
+    var missing = expected.filter(function (e) { return !count[e.key]; });
+
+    // 틀린 이름과 빠진 이름을 가장 비슷한 것끼리 짝지어 고칠 이름을 제안
+    var pairs = [], plain = [], usedMissing = {};
+    unexpected.forEach(function (u) {
+      var best = -1, bd = 1e9;
+      missing.forEach(function (m, i) {
+        if (usedMissing[i]) return;
+        var d = dist(norm(u), m.key);
+        if (d < bd) { bd = d; best = i; }
+      });
+      if (best >= 0 && bd <= Math.max(4, Math.round(norm(u).length * 0.3))) { usedMissing[best] = 1; pairs.push({ u: u, m: missing[best] }); }
+      else plain.push(u);
+    });
+    var stillMissing = missing.filter(function (m, i) { return !usedMissing[i]; });
+
+    function stat(cls, t) { var s = document.createElement("span"); s.className = "stat " + cls; s.textContent = t; st.appendChild(s); }
+    stat("ok", "정상 " + okN);
+    stat(pairs.length + plain.length ? "bad" : "ok", "잘못된 이름 " + (pairs.length + plain.length));
+    stat(stillMissing.length ? "warn" : "ok", "누락 " + stillMissing.length);
+    stat(dups.length ? "warn" : "ok", "중복 " + dups.length);
+    var issues = pairs.length + plain.length + stillMissing.length + dups.length;
+    var vd = $("verdict"); vd.hidden = false;
+    vd.className = "verdict " + (issues ? "bad" : "ok");
+    vd.textContent = issues ? "확인이 필요한 항목 " + issues + "건" : "모두 일치합니다 (" + okN + "개)";
+
+    pairs.forEach(function (p) {
+      var r = row("bad", "이름 오류", marked(p.u, p.m.raw, noExt, noCase), p.m.raw, "빨간 글자가 기준과 다른 부분입니다.");
+      var info = count[norm(p.u)];
+      var paths = [];
+      if (actualFromFolder && info) info.raws.forEach(function (rw) { (pathMap[rw] || []).forEach(function (pp) { paths.push(pp); }); });
+      if (paths.length) {
+        var to = p.m.raw;
+        if (!NAME_EXT.test(to)) { var ex = /\.[A-Za-z0-9]{1,5}\s*$/.exec(p.u); if (ex) to += ex[0]; }
+        var cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = true; cb.title = "이 파일 이름 바꾸기";
+        cb.addEventListener("change", updateFix);
+        r.insertBefore(cb, r.firstChild);
+        fixItems.push({ cb: cb, paths: paths, to: to });
+      }
+      res.appendChild(r);
+    });
+    updateFix();
+    plain.forEach(function (u) { res.appendChild(row("bad", "규칙 밖", text(u), null, "기준 목록의 어떤 이름과도 비슷하지 않습니다.")); });
+    stillMissing.forEach(function (m) { res.appendChild(row("warn", "누락", text(m.raw), m.raw, "폴더 목록에 없습니다. 파일이 없거나 이름이 크게 다릅니다.")); });
+    dups.forEach(function (d) { res.appendChild(row("warn", "중복", text(d.raw), null, d.n + "번 나옵니다.")); });
+
+    if (!pairs.length && !plain.length && !stillMissing.length && !dups.length) {
+      var e = document.createElement("div"); e.className = "empty";
+      e.textContent = "모든 이름이 기준 목록과 일치합니다."; res.appendChild(e);
+    }
+  }
+
+  /* ---- CSV 불러오기: 파일명이 든 열을 찾아 기준 목록에 채웁니다 ---- */
+  var csvRows = [];
+  function decode(buf) {
+    try { return new TextDecoder("utf-8", { fatal: true }).decode(buf).replace(/^﻿/, ""); }
+    catch (e) { try { return new TextDecoder("euc-kr").decode(buf); } catch (e2) { return new TextDecoder("utf-8").decode(buf); } }
+  }
+  function parseCsv(t) {
+    var first = t.split(/\r?\n/, 1)[0] || "";
+    var cnt = { ",": 0, ";": 0, "\t": 0 };
+    first.split("").forEach(function (c) { if (cnt[c] !== undefined) cnt[c]++; });
+    var delim = cnt["\t"] >= cnt[","] && cnt["\t"] >= cnt[";"] && cnt["\t"] > 0 ? "\t" : cnt[";"] > cnt[","] ? ";" : ",";
+    var rows = [], row = [], cell = "", q = false, i, c;
+    for (i = 0; i < t.length; i++) {
+      c = t[i];
+      if (q) {
+        if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+        else cell += c;
+      } else if (c === '"') q = true;
+      else if (c === delim) { row.push(cell); cell = ""; }
+      else if (c === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; }
+      else if (c !== "\r") cell += c;
+    }
+    if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (x) { return x.trim(); }); });
+  }
+  var AUDIO = /\.(wav|mp3|m4a|flac|ogg)\s*$/i;
+  function fillFromColumn(ci) {
+    var vals = [], hits = 0;
+    csvRows.forEach(function (r) { if (AUDIO.test(r[ci] || "")) hits++; });
+    csvRows.forEach(function (r, ri) {
+      var v = (r[ci] || "").trim();
+      if (!v) return;
+      if (hits ? AUDIO.test(v) : ri > 0) vals.push(v);
+    });
+    var uniq = []; var seen = {};
+    vals.forEach(function (v) { if (!seen[v]) { seen[v] = 1; uniq.push(v); } });
+    $("expected").value = uniq.join("\n");
+    $("csv-info").textContent = uniq.length ? "이름 " + uniq.length + "개를 불러왔습니다" : "이 열에서 파일 이름을 찾지 못했습니다. 다른 열을 선택하세요";
+    runCheck();
+  }
+  $("csv-file").addEventListener("change", function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      csvRows = parseCsv(decode(rd.result));
+      if (!csvRows.length) { $("csv-info").textContent = "내용이 비어 있는 파일입니다"; return; }
+      var cols = Math.max.apply(null, csvRows.map(function (r) { return r.length; }));
+      var best = -1, bestHits = 0, byHeader = -1, sel = $("csv-col"), c;
+      sel.innerHTML = "";
+      for (c = 0; c < cols; c++) {
+        var hits = 0, sample = "";
+        csvRows.forEach(function (r) { if (AUDIO.test(r[c] || "")) { hits++; if (!sample) sample = r[c].trim(); } });
+        if (hits > bestHits) { bestHits = hits; best = c; }
+        var head = (csvRows[0][c] || "").trim();
+        if (byHeader < 0 && /파일|file|name|이름/i.test(head)) byHeader = c;
+        var o = document.createElement("option"); o.value = c;
+        o.textContent = (c + 1) + "열" + (head ? " · " + head : "") + (sample ? " (예: " + sample + ")" : "");
+        sel.appendChild(o);
+      }
+      var pick = best >= 0 ? best : byHeader >= 0 ? byHeader : 0;
+      sel.value = pick;
+      $("csv-col-wrap").hidden = false;
+      fillFromColumn(pick);
+    };
+    rd.readAsArrayBuffer(f);
+  });
+  $("csv-col").addEventListener("change", function () { fillFromColumn(parseInt(this.value, 10)); });
+
+  /* ---- 폴더에서 이름 바로 읽기 (선택 또는 끌어다 놓기) ---- */
+  var folderFiles = [], folderLabel = "";
+  function applyFolder() {
+    var sub = $("dir-sub").checked, wavOnly = $("dir-wav").checked;
+    var kept = folderFiles.filter(function (f) {
+      return (sub || f.depth <= 1) && (!wavOnly || /\.wav$/i.test(f.name));
+    });
+    pathMap = {};
+    kept.forEach(function (f) { (pathMap[f.name] = pathMap[f.name] || []).push(f.path); });
+    var names = kept.map(function (f) { return f.name; }).sort();
+    actualFromFolder = true;
+    $("actual").value = names.join("\n");
+    $("dir-info").textContent = folderFiles.length ? folderLabel + " · 파일 " + names.length + "개를 읽었습니다" : "";
+    runCheck();
+  }
+  $("dir-file").addEventListener("change", function () {
+    var fs = Array.prototype.slice.call(this.files || []);
+    this.value = "";
+    if (!fs.length) return;
+    folderFiles = fs.map(function (f) {
+      var parts = (f.webkitRelativePath || f.name).split("/");
+      return { name: f.name, depth: parts.length - 1 || 1, path: parts.length > 1 ? parts.slice(1).join("/") : f.name };
+    });
+    folderInside = true; rootHandle = null; $("fix-result").hidden = true;
+    folderLabel = (fs[0].webkitRelativePath || "").split("/")[0] || "선택한 폴더";
+    applyFolder();
+  });
+  ["dir-sub", "dir-wav"].forEach(function (id) {
+    $(id).addEventListener("change", function () { if (folderFiles.length) applyFolder(); });
+  });
+  function readEntry(entry, depth, out, pre) {
+    return new Promise(function (resolve) {
+      if (entry.isFile) { out.push({ name: entry.name, depth: depth, path: pre + entry.name }); resolve(); return; }
+      var reader = entry.createReader(), all = [];
+      (function next() {
+        reader.readEntries(function (ents) {
+          if (!ents.length) {
+            Promise.all(all.map(function (e) { return readEntry(e, depth + 1, out, pre + entry.name + "/"); })).then(resolve);
+            return;
+          }
+          all = all.concat(Array.prototype.slice.call(ents)); next();
+        }, function () { resolve(); });
+      })();
+    });
+  }
+  document.addEventListener("dragover", function (e) {
+    if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") >= 0) { e.preventDefault(); $("dropzone").classList.add("drag"); }
+  });
+  document.addEventListener("dragleave", function (e) { if (!e.relatedTarget) $("dropzone").classList.remove("drag"); });
+  document.addEventListener("drop", function (e) {
+    $("dropzone").classList.remove("drag");
+    var dt = e.dataTransfer;
+    if (!dt || !dt.items || !dt.items.length) return;
+    var ents = [], i, en;
+    for (i = 0; i < dt.items.length; i++) {
+      en = dt.items[i].webkitGetAsEntry && dt.items[i].webkitGetAsEntry();
+      if (en) ents.push(en);
+    }
+    if (!ents.length) return;
+    e.preventDefault();
+    /* 두 방식을 모두 이벤트 안에서 미리 받아 둡니다. file:// 로 연 페이지는 앞의 방식이 막혀 있습니다. */
+    var hp = [], dropRoot = null;
+    for (i = 0; i < dt.items.length; i++) {
+      if (dt.items[i].kind === "file" && dt.items[i].getAsFileSystemHandle) hp.push(dt.items[i].getAsFileSystemHandle());
+    }
+    function walk(h, depth, out, pre) {
+      if (h.kind === "file") { out.push({ name: h.name, depth: depth, path: pre + h.name }); return Promise.resolve(); }
+      var kids = [];
+      return (async function () {
+        for await (var kv of h.values()) kids.push(kv);
+        await Promise.all(kids.map(function (k) { return walk(k, depth + 1, out, pre + h.name + "/"); }));
+      })();
+    }
+    function viaHandles() {
+      var out = [];
+      return Promise.all(hp).then(function (hs) {
+        hs = hs.filter(Boolean);
+        if (!hs.length) throw new Error("no handles");
+        dropRoot = hs.length === 1 && hs[0].kind === "directory" ? hs[0] : null;
+        return Promise.all(hs.map(function (h) { return walk(h, h.kind === "directory" ? 0 : 1, out, ""); }));
+      }).then(function () { return out; });
+    }
+    function viaEntries() {
+      var out = []; dropRoot = null;
+      return Promise.all(ents.map(function (en2) { return readEntry(en2, en2.isDirectory ? 0 : 1, out, ""); })).then(function () { return out; });
+    }
+    var label = ents.length === 1 ? ents[0].name : ents.length + "개 항목";
+    viaHandles().catch(function () { return viaEntries(); }).then(function (out) {
+      if (!out.length) { toast("폴더를 읽지 못했습니다. 상자를 눌러 폴더를 선택하세요"); return; }
+      folderInside = ents.length === 1 && ents[0].isDirectory;
+      if (folderInside) { var cut = ents[0].name.length + 1; out.forEach(function (f) { f.path = f.path.slice(cut); }); }
+      rootHandle = dropRoot; $("fix-result").hidden = true;
+      folderFiles = out; folderLabel = label; applyFolder();
+    }).catch(function () { toast("폴더를 읽지 못했습니다. 상자를 눌러 폴더를 선택하세요"); });
+  });
+
+  $("actual").addEventListener("input", function () { actualFromFolder = false; });
+
+  /* ---- 폴더 선택(쓰기 권한)과 직접 이름 바꾸기 ---- */
+  function scanRoot(root) {
+    var out = [];
+    async function rec(dir, pre, depth) {
+      for await (var kv of dir.values()) {
+        if (kv.kind === "file") out.push({ name: kv.name, depth: depth, path: pre + kv.name });
+        else await rec(kv, pre + kv.name + "/", depth + 1);
+      }
+    }
+    return rec(root, "", 1).then(function () { return out; });
+  }
+  var bypassPicker = false;
+  $("dir-file").addEventListener("click", function (e) {
+    if (!window.showDirectoryPicker || bypassPicker) return;
+    e.preventDefault();
+    window.showDirectoryPicker({ mode: "readwrite" }).then(function (h) {
+      return scanRoot(h).then(function (out) {
+        rootHandle = h; folderInside = true; folderFiles = out; folderLabel = h.name;
+        $("fix-result").hidden = true; applyFolder();
+      });
+    }).catch(function (err) {
+      if (err && err.name === "AbortError") return;
+      bypassPicker = true; $("dir-file").click(); bypassPicker = false;
+    });
+  });
+  async function renameOne(root, path, to) {
+    var parts = path.split("/"), dir = root, i;
+    for (i = 0; i < parts.length - 1; i++) dir = await dir.getDirectoryHandle(parts[i]);
+    var from = parts[parts.length - 1];
+    var fh = await dir.getFileHandle(from);
+    if (from.toLowerCase() !== to.toLowerCase()) {
+      try { await dir.getFileHandle(to); return "skip"; }
+      catch (e) { if (!e || e.name !== "NotFoundError") throw e; }
+    }
+    if (typeof fh.move === "function") {
+      try { await fh.move(to); return "ok"; } catch (e) { /* 지원하지 않으면 복사 방식으로 */ }
+    }
+    if (from.toLowerCase() === to.toLowerCase()) throw new Error("이 브라우저는 대소문자만 다른 이름 변경을 지원하지 않습니다");
+    var file = await fh.getFile();
+    var nh = await dir.getFileHandle(to, { create: true });
+    var w = await nh.createWritable();
+    await file.stream().pipeTo(w);
+    var nf = await nh.getFile();
+    if (nf.size !== file.size) { await dir.removeEntry(to); throw new Error("복사한 크기가 달라 취소했습니다"); }
+    await dir.removeEntry(from);
+    return "ok";
+  }
+  function disarm() { armed = false; clearTimeout(armedTimer); $("fix-now").textContent = nowLabel(); }
+  $("fix-now").addEventListener("click", async function () {
+    var btn = this, on = fixItems.filter(function (f) { return f.cb.checked; }), n = 0;
+    on.forEach(function (f) { n += f.paths.length; });
+    if (!on.length) return;
+    if (!rootHandle) {
+      if (!window.showDirectoryPicker) { toast("이 브라우저는 바로 바꾸기를 지원하지 않습니다. Chrome이나 Edge로 열거나 .bat을 받으세요"); return; }
+      window.showDirectoryPicker({ mode: "readwrite" }).then(function (h) {
+        return scanRoot(h).then(function (out) {
+          rootHandle = h; folderInside = true; folderFiles = out; folderLabel = h.name;
+          $("fix-result").hidden = true; applyFolder();
+          toast("폴더 수정 권한을 받았습니다. 버튼을 한 번 더 눌러 실행하세요");
+        });
+      }).catch(function (err) {
+        if (err && err.name === "AbortError") return;
+        toast("폴더를 열지 못했습니다 (" + ((err && err.name) || "오류") + "). .bat을 받아 쓰세요");
+      });
+      return;
+    }
+    if (!armed) {
+      armed = true; btn.textContent = "파일 " + n + "개의 이름을 바꿉니다. 한 번 더 누르면 실행";
+      armedTimer = setTimeout(disarm, 6000); return;
+    }
+    disarm(); btn.disabled = true;
+    try {
+      if (rootHandle.requestPermission) {
+        var perm = await rootHandle.requestPermission({ mode: "readwrite" });
+        if (perm !== "granted") { toast("폴더 수정을 허용해야 바꿀 수 있습니다"); btn.disabled = false; return; }
+      }
+    } catch (e) { /* 권한 확인을 지원하지 않는 경우 계속 */ }
+    var lines = [], okN = 0, skipN = 0, failN = 0, i, j;
+    for (i = 0; i < on.length; i++) {
+      for (j = 0; j < on[i].paths.length; j++) {
+        var pp = on[i].paths[j];
+        try {
+          var r = await renameOne(rootHandle, pp, on[i].to);
+          if (r === "ok") { okN++; lines.push("변경  " + vis(pp) + "  →  " + on[i].to); }
+          else { skipN++; lines.push("건너뜀(같은 이름이 있음)  " + vis(pp)); }
+        } catch (e) { failN++; lines.push("실패  " + vis(pp) + "  (" + ((e && e.message) || e) + ")"); }
+      }
+    }
+    var box = $("fix-result"); box.innerHTML = "";
+    var h = document.createElement("b"); h.textContent = "변경 " + okN + " · 건너뜀 " + skipN + " · 실패 " + failN; box.appendChild(h);
+    var pre = document.createElement("div"); pre.className = "mono"; pre.style.whiteSpace = "pre-wrap"; pre.style.marginTop = "8px"; pre.textContent = lines.join("\n"); box.appendChild(pre);
+    box.hidden = false;
+    try { folderFiles = await scanRoot(rootHandle); } catch (e) { /* 다시 읽기 실패 */ }
+    applyFolder();
+    btn.disabled = false;
+  });
+
+  /* ---- 이름 바꾸기 .bat 만들기 ---- */
+  function updateFix() {
+    var on = fixItems.filter(function (f) { return f.cb.checked; });
+    var n = 0; on.forEach(function (f) { n += f.paths.length; });
+    $("fixbar").hidden = !fixItems.length;
+    $("fix-count").textContent = "이름 오류 " + fixItems.length + "건 중 " + on.length + "건을 고칩니다 (파일 " + n + "개)";
+    $("fix-hint").textContent = "받은 .bat 파일을 " + (folderInside ? "'" + folderLabel + "' 폴더 안에" : "선택한 폴더들이 들어 있는 상위 폴더에") + " 넣고 더블클릭하세요. 실행 전 확인 창이 한 번 뜨고, 같은 이름이 이미 있으면 건너뜁니다. 체크를 풀면 그 파일은 바꾸지 않습니다.";
+    $("fix-download").disabled = $("fix-copy").disabled = !on.length;
+    var nowBtn = $("fix-now");
+    nowBtn.hidden = false; nowBtn.disabled = !on.length;
+    armed = false; clearTimeout(armedTimer); nowBtn.textContent = nowLabel();
+    $("fix-hint").textContent = rootHandle
+      ? "[이름 바로 바꾸기]를 누르면 이 도구가 폴더의 파일 이름을 직접 바꿉니다. 같은 이름이 이미 있으면 건너뜁니다. 체크를 풀면 그 파일은 바꾸지 않습니다. .bat은 이 방법이 막힐 때 쓰세요."
+      : "[이름 바로 바꾸기]를 누르면 폴더 선택 창이 열립니다. 같은 폴더를 고르고 '파일 수정 허용'을 누른 뒤, 버튼을 한 번 더 눌러 실행하세요. 또는 .bat을 받아 " + (folderInside ? "'" + folderLabel + "' 폴더 안" : "상위 폴더") + "에서 실행해도 됩니다.";
+  }
+  function nowLabel() { return rootHandle ? "이름 바로 바꾸기" : "이름 바로 바꾸기 (폴더 권한 받기)"; }
+  function buildBat() {
+    var calls = [], total = 0;
+    fixItems.forEach(function (f) {
+      if (!f.cb.checked) return;
+      f.paths.forEach(function (pp) {
+        calls.push('call :do "' + pp.replace(/\//g, "\\").replace(/%/g, "%%") + '" "' + f.to.replace(/%/g, "%%") + '"');
+        total++;
+      });
+    });
+    return ["@echo off", "chcp 65001 >nul", 'cd /d "%~dp0"',
+      "echo 이름 바꾸기: 파일 " + total + "개의 이름을 바꿉니다.", "echo 이 파일이 있는 폴더 기준입니다. 계속하려면 아무 키나 누르세요.", "pause >nul", ""]
+      .concat(calls, ["", "echo.", "echo 끝났습니다.", "pause", "exit /b", "",
+        ":do", 'if not exist "%~1" (echo [없음] %~1 & exit /b)',
+        'if exist "%~dp1%~2" (echo [건너뜀: 같은 이름이 있음] %~1 & exit /b)',
+        'ren "%~1" "%~2" && echo [변경] %~1 -^> %~2', "exit /b", ""]).join("\r\n");
+  }
+  $("fix-download").addEventListener("click", function () {
+    var blob = new Blob([buildBat()], { type: "text/plain;charset=utf-8" });
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "rename_fix.bat";
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    toast("rename_fix.bat을 만들었습니다");
+  });
+  $("fix-copy").addEventListener("click", function () { copy(buildBat(), "내용을 복사했습니다. 메모장에 붙여넣어 rename_fix.bat으로 저장하세요"); });
+
+  ["expected", "actual"].forEach(function (id) { $(id).addEventListener("input", runCheck); });
+  ["opt-ext", "opt-case", "opt-meeting"].forEach(function (id) { $(id).addEventListener("change", runCheck); });
+  $("clear-all").addEventListener("click", function () { $("expected").value = ""; $("actual").value = ""; folderFiles = []; $("dir-info").textContent = ""; $("csv-file").value = ""; $("csv-col-wrap").hidden = true; $("csv-info").textContent = ""; runCheck(); $("expected").focus(); });
+
+  runCheck();
+})();
+</script>
+
+</body>
+</html>
